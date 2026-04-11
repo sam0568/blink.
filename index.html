@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>BLINK | QUANTUM TRANSFER SYSTEM</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://unpkg.com/peerjs@1.5.1/dist/peerjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;500;800&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg: #050505;
+            --accent: #ff9d00; /* Ámbar Star Citizen */
+            --ui-low: rgba(255, 255, 255, 0.1);
+            --ui-med: rgba(255, 255, 255, 0.4);
+            --font-mono: 'JetBrains Mono', monospace;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; cursor: crosshair; }
+
+        body, html {
+            width: 100%; height: 100%;
+            background: var(--bg);
+            color: white;
+            font-family: var(--font-mono);
+            overflow: hidden;
+            text-transform: uppercase;
+        }
+
+        /* Overlay de Interfaz HUD */
+        #hud-layer {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 10; pointer-events: none;
+            padding: 30px;
+            display: flex; flex-direction: column; justify-content: space-between;
+            border: 1px solid var(--ui-low);
+            margin: 10px; width: calc(100% - 20px); height: calc(100% - 20px);
+        }
+
+        /* Elementos UI Esquinas */
+        .hud-corner { position: absolute; font-size: 9px; letter-spacing: 2px; }
+        .top-left { top: 40px; left: 40px; border-left: 2px solid var(--accent); padding-left: 10px; }
+        .top-right { top: 40px; right: 40px; text-align: right; }
+        .bottom-left { bottom: 40px; left: 40px; color: var(--ui-med); }
+        .bottom-right { bottom: 40px; right: 40px; text-align: right; }
+
+        /* Central Core UI */
+        #core-container {
+            position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 5; text-align: center;
+        }
+
+        h1 {
+            font-size: 10px; font-weight: 800; letter-spacing: 15px;
+            margin-bottom: 300px; color: var(--ui-med);
+        }
+
+        #qr-container {
+            position: relative; width: 120px; height: 120px; margin: 0 auto;
+            border: 1px solid var(--ui-low); padding: 10px;
+            background: rgba(0,0,0,0.5); backdrop-filter: blur(5px);
+            transition: 0.5s; pointer-events: all;
+        }
+        #qr-container:hover { border-color: var(--accent); box-shadow: 0 0 20px rgba(255,157,0,0.2); }
+        .connected #qr-container { opacity: 0; transform: scale(0.5); pointer-events: none; }
+
+        /* Status Label */
+        .status-tag {
+            font-size: 10px; color: var(--accent); margin-top: 15px;
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+        }
+        .blink-dot { width: 4px; height: 4px; background: var(--accent); border-radius: 50%; animation: blink 1s infinite; }
+
+        @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+
+        /* Scanning Lines */
+        .scanline {
+            width: 100%; height: 1px; background: rgba(255,255,255,0.05);
+            position: absolute; top: 0; left: 0; animation: scan 4s linear infinite;
+        }
+        @keyframes scan { from { top: 0; } to { top: 100%; } }
+
+        /* Transfer Animation Overlay */
+        #transfer-msg {
+            position: absolute; bottom: 150px; left: 50%; transform: translateX(-50%);
+            font-weight: 800; font-size: 14px; opacity: 0;
+        }
+
+        #canvas-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
+
+        input[type="file"] { display: none; }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+
+    <div id="hud-layer">
+        <div class="hud-corner top-left">
+            SYSTEM: BLINK_v4.0<br>
+            <span id="coord-x">LAT: 0.00</span><br>
+            <span id="coord-y">LON: 0.00</span>
+        </div>
+        
+        <div class="hud-corner top-right">
+            ESTADO: <span id="status-text" style="color: var(--accent);">BUSCANDO SEÑAL</span><br>
+            ENCRIPTACIÓN: AES-256-Q<br>
+            ID: <span id="peer-id">---</span>
+        </div>
+
+        <div id="core-container">
+            <h1>QUANTUM LINK</h1>
+            <div id="qr-container">
+                <div id="qrcode"></div>
+                <label for="file-upload" style="position:absolute; inset:0; cursor:pointer;"></label>
+            </div>
+            <div class="status-tag">
+                <div class="blink-dot"></div>
+                <span id="action-hint">SCAN TO SYNC DEVICE</span>
+            </div>
+            <input type="file" id="file-upload">
+        </div>
+
+        <div id="transfer-msg">TRANSFERENCIA EN CURSO...</div>
+
+        <div class="hud-corner bottom-left">
+            OBJECT_SYNC: PENDING<br>
+            GRAVITY_LOCK: ACTIVE<br>
+            <div style="width: 100px; height: 2px; background: var(--ui-low); margin-top: 5px;">
+                <div id="progress-bar" style="width: 0%; height: 100%; background: var(--accent);"></div>
+            </div>
+        </div>
+
+        <div class="hud-corner bottom-right">
+            COORD_Z: <span id="coord-z">0.00</span><br>
+            PARIS // TOKYO // BUE<br>
+            ©2026 SOPRA-TECH
+        </div>
+        <div class="scanline"></div>
+    </div>
+
+    <script>
+        // --- MOTOR VISUAL (CORE) ---
+        let scene, camera, renderer, starField, coreSphere, shield, lines;
+        let isWarping = false;
+        const clock = new THREE.Clock();
+
+        function initThree() {
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 2000);
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            // 1. EL NÚCLEO (Esfera de Energía)
+            const coreGeo = new THREE.IcosahedronGeometry(4, 15);
+            const coreMat = new THREE.MeshBasicMaterial({ 
+                color: 0x000000, 
+                wireframe: true, 
+                transparent: true, 
+                opacity: 0.5 
+            });
+            coreSphere = new THREE.Mesh(coreGeo, coreMat);
+            scene.add(coreSphere);
+
+            // 2. ESCUDO DE ENERGÍA (Glow)
+            const shieldGeo = new THREE.SphereGeometry(4.2, 32, 32);
+            const shieldMat = new THREE.MeshBasicMaterial({
+                color: 0xff9d00,
+                transparent: true,
+                opacity: 0.15,
+                wireframe: true
+            });
+            shield = new THREE.Mesh(shieldGeo, shieldMat);
+            scene.add(shield);
+
+            // 3. CAMPO DE ESTRELLAS (STARFIELD)
+            const starCount = 3000;
+            const starGeo = new THREE.BufferGeometry();
+            const starPos = new Float32Array(starCount * 3);
+            for(let i=0; i<starCount*3; i++) starPos[i] = (Math.random() - 0.5) * 1000;
+            starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+            const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.7, transparent: true, opacity: 0.8 });
+            starField = new THREE.Points(starGeo, starMat);
+            scene.add(starField);
+
+            camera.position.z = 15;
+            animate();
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const t = clock.getElapsedTime();
+
+            // Rotación HUD-Style
+            coreSphere.rotation.y += 0.005;
+            coreSphere.rotation.z += 0.002;
+            shield.rotation.y -= 0.003;
+            shield.scale.setScalar(1 + Math.sin(t * 2) * 0.05);
+
+            // Drift de cámara
+            camera.position.x += (Math.sin(t * 0.5) * 0.01);
+            camera.position.y += (Math.cos(t * 0.5) * 0.01);
+            camera.lookAt(0,0,0);
+
+            // Efecto Warp
+            if(isWarping) {
+                starField.rotation.z += 0.01;
+                gsap.to(camera.position, { z: 5, duration: 1 });
+            } else {
+                starField.rotation.y += 0.0005;
+            }
+
+            // Update UI Coords
+            document.getElementById('coord-x').innerText = `LAT: ${(Math.sin(t)*10).toFixed(4)}`;
+            document.getElementById('coord-y').innerText = `LON: ${(Math.cos(t)*10).toFixed(4)}`;
+            document.getElementById('coord-z').innerText = (t * 100).toFixed(2);
+
+            renderer.render(scene, camera);
+        }
+
+        // --- LÓGICA DE COMUNICACIÓN (PEERJS) ---
+        const peer = new Peer();
+        let conn;
+
+        peer.on('open', (id) => {
+            document.getElementById('peer-id').innerText = id.substring(0, 8).toUpperCase();
+            const url = `${location.origin}${location.pathname}#${id}`;
+            new QRCode(document.getElementById("qrcode"), {
+                text: url, width: 100, height: 100, colorDark: "#ff9d00", colorLight: "transparent"
+            });
+            const targetId = location.hash.substring(1);
+            if (targetId && targetId !== id) connectTo(targetId);
+        });
+
+        function connectTo(id) {
+            updateStatus("ENLAZANDO...", "#ff9d00");
+            conn = peer.connect(id, { serialization: 'binary' });
+            setupEvents();
+        }
+
+        peer.on('connection', (c) => {
+            conn = c;
+            setupEvents();
+        });
+
+        function setupEvents() {
+            conn.on('open', () => {
+                document.body.classList.add('connected');
+                updateStatus("QUANTUM SYNC", "#00ff88");
+                document.getElementById('action-hint').innerText = "LINK ESTABLISHED - READY";
+                
+                // Animación de bienvenida
+                gsap.from(shield.scale, { x: 5, y: 5, z: 5, duration: 1, ease: "expo.out" });
+            });
+            conn.on('data', receiveData);
+        }
+
+        // --- EFECTOS DE VELOCIDAD DE LA LUZ ---
+        async function triggerWarpEffect(isSending) {
+            isWarping = true;
+            const msg = document.getElementById('transfer-msg');
+            msg.innerText = isSending ? "INICIANDO SALTO CUÁNTICO..." : "MATERIALIZANDO DATOS...";
+            
+            gsap.to(msg, { opacity: 1, duration: 0.5 });
+            gsap.to(shield.material, { opacity: 0.8, duration: 0.5 });
+            gsap.to(camera, { fov: 120, duration: 1, onUpdate: () => camera.updateProjectionMatrix() });
+            
+            // Flash de impacto
+            const flash = document.createElement('div');
+            flash.style.cssText = "position:fixed;inset:0;background:white;z-index:100;opacity:0;";
+            document.body.appendChild(flash);
+            gsap.to(flash, { opacity: 0.3, duration: 0.1, yoyo: true, repeat: 1, onComplete: () => flash.remove() });
+
+            setTimeout(() => {
+                isWarping = false;
+                gsap.to(camera, { fov: 60, duration: 1.5, ease: "elastic.out(1, 0.3)", onUpdate: () => camera.updateProjectionMatrix() });
+                gsap.to(msg, { opacity: 0, duration: 1 });
+                gsap.to(shield.material, { opacity: 0.15, duration: 2 });
+            }, 3000);
+        }
+
+        // --- TRANSFERENCIA ---
+        const input = document.getElementById('file-upload');
+        input.addEventListener('change', async e => {
+            if(e.target.files[0] && conn && conn.open) {
+                const file = e.target.files[0];
+                triggerWarpEffect(true);
+                
+                const buffer = await file.arrayBuffer();
+                conn.send({ file: buffer, name: file.name });
+            }
+        });
+
+        function receiveData(data) {
+            triggerWarpEffect(false);
+            const blob = new Blob([data.file]);
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = data.name; a.click();
+        }
+
+        function updateStatus(text, color) {
+            const el = document.getElementById('status-text');
+            el.innerText = text;
+            el.style.color = color;
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        initThree();
+    </script>
+</body>
+</html>
